@@ -1,120 +1,329 @@
 # Knowledge Graph for Genomic Pipeline Development
 
-**[Open the interactive graph](https://sherawatkamal.github.io/pipeline-knowledge-graph/)**
+**[Open the interactive graph](https://sherawatkamal.github.io/pipeline-knowledge-graph/)** · ALS 5224 · Team 1 prototype
 
-This repo hosts an interactive knowledge graph (KG) of bioinformatics **tools, pipeline
-steps, parameters, databases and limitations**. The graph is built from the highlighted
-passages of student pipeline plans in ALS 5224. It is a Team 1
-prototype.
-
-**The goal:** give an AI agent a compact, ordered view of a pipeline instead of having
-it read whole documents. A graph-assisted agent can then be compared with a
-publications-only agent on **token usage**, **pipeline accuracy** and **efficiency**.
+This project builds a knowledge graph (KG) of bioinformatics **tools, pipeline steps,
+parameters, databases and limitations** from the highlighted passages of student pipeline
+plans. An AI agent can then get a short, ordered pipeline from the graph instead of
+reading whole documents.
 
 ---
 
-## Contents
+# 🧭 Peer Review Guide
 
-- [What you are looking at](#what-you-are-looking-at)
-- [How the graph is built](#how-the-graph-is-built)
-- [Schema](#schema)
-- [KG snippet: one pipeline in the graph](#kg-snippet-one-pipeline-in-the-graph)
-- [From graph to agent context](#from-graph-to-agent-context)
-- [First results](#first-results)
-- [Known limitations](#known-limitations)
-- [Next steps](#next-steps)
+> **In short:** you start from **`data/extracted.json`** (already in this repo), run
+> **`build_graph.py`** to build the graph, then run **`query.py`** to pull a pipeline out of
+> it. You need **no API key and no internet access** after installing three Python packages.
+> The whole review takes about 10 minutes.
 
----
+## 1. The pipeline in brief
 
-## What you are looking at
-
-The [live page](https://sherawatkamal.github.io/pipeline-knowledge-graph/) is a
-[vis-network](https://visjs.github.io/vis-network/) graph made with pyvis. It currently
-covers three plans:
-
-| Plan | Pipeline |
-|---|---|
-| Yuwen | Bulk RNA-seq time course (chestnut blight) |
-| Shuang | 16S full-length PacBio amplicons (crabmeat shelf life) |
-| Orlando | 16S Illumina V3–V4 (soybean rhizosphere community assembly) |
-
-**How to read it**
-
-| Visual | Meaning |
-|---|---|
-| ★ purple star | **Approach**: an overall strategy in a plan |
-| 🔵 blue dot | **Step**: a pipeline stage |
-| 🟠 orange dot | **Tool**: a software package |
-| ⚪ grey dot | **Parameter**: a mode or setting |
-| 🟩 green box | **DataFormat**: data passed between steps |
-| 🟨 gold cylinder | **Database**: a reference database |
-| 🔺 red triangle | **Constraint**: a limitation or resource need |
-| Thick border, larger node | Shared by more than one plan (e.g. **DADA2**, used by Shuang and Orlando) |
-| Dashed edge | Alternative / chosen-over relation |
-
-**Hover** over any node or edge to see its **provenance**: which plan it came from and
-the exact sentence that supports it. **Drag** nodes to rearrange, and **scroll** to zoom.
-
----
-
-## How the graph is built
-
-```mermaid
-flowchart TD
-    A["📄 Student plans<br/>(.docx / .pdf)"] --> P
-    H["🖍️ highlights.md<br/>highlighted passages"] --> P
-    P["<b>prepare_data.py</b><br/>convert to plain text"] --> T["data/plans/*.txt<br/>data/highlights.md"]
-    T --> E["<b>extract.py</b><br/>LLM (gpt-oss-120b on Groq)<br/>strict JSON-schema output"]
-    S["<b>schema.py</b><br/>node & edge types"] -.-> E
-    E --> C{"Grounding checks"}
-    C -- "evidence quoted verbatim,<br/>edge types valid" --> X["data/extracted.json"]
-    C -- "fails a check" --> D["'dropped' list<br/>(kept for review)"]
-    X --> B["<b>build_graph.py</b><br/>merge duplicates across plans<br/>attach provenance"]
-    B --> G[("data/graph.json<br/>data/graph.graphml")]
-    G --> V["<b>visualize.py</b><br/>→ index.html (this site)"]
-    G --> Q["<b>query.py</b><br/>task → ordered pipeline context"]
-    Q --> K["<b>token_demo.py</b><br/>tokens: full plan vs graph"]
-    Q --> L["--answer<br/>LLM answers from graph context"]
-```
-
-**Step by step**
-
-1. **Prepare.** The plans and their highlighted passages are converted to plain text.
-2. **Extract.** One LLM call per plan turns the highlighted passage into nodes and edges.
-   Groq's strict JSON-schema mode forces the output to match `schema.py`, and responses
-   are cached so re-runs cost nothing.
-3. **Ground.** The code checks every model claim before keeping it:
-   - each node and edge must include a **verbatim quote** from the plan;
-   - Tools, Steps, Parameters, DataFormats and Databases must come from the
-     **highlighted** text;
-   - edges must connect allowed node types (for example `PRECEDES` must be Step → Step).
-
-   Anything that fails is dropped and logged, not silently kept.
-4. **Merge.** Nodes with the same type and normalized name are merged across plans, so
-   DADA2 from Shuang and DADA2 from Orlando become **one node** with two provenance records.
-5. **Use.** The graph is drawn as this web page, and it is queried to give an agent a
-   short pipeline context.
-
----
-
-## Schema
+The full pipeline has five stages. The first two read the student plans and call an LLM,
+so **we have already run them for you** and saved their result as `data/extracted.json`.
+**Your review starts at stage 3.**
 
 ```mermaid
 flowchart LR
-    AP(["Approach"]) -- USES --> ST["Step"]
-    AP -- USES --> TO["Tool"]
-    ST -- PRECEDES --> ST
-    ST -- USES --> TO
-    ST -- USES --> DB[("Database")]
-    ST -- USES --> PA["Parameter"]
-    TO -- USES --> PA
-    TO -- USES --> DB
-    ST -- REQUIRES_INPUT --> DF[/"DataFormat"/]
-    ST -- PRODUCES --> DF
-    AP -- HAS_LIMITATION --> CO{{"Constraint"}}
-    TO -. "ALTERNATIVE_TO /<br/>CHOSEN_OVER" .-> TO
-    AP -. "ALTERNATIVE_TO /<br/>CHOSEN_OVER" .-> AP
+    classDef done fill:#eeeeee,stroke:#9e9e9e,color:#555
+    classDef input fill:#fff4cc,stroke:#c9a227,color:#222,stroke-width:3px
+    classDef run fill:#d9f2e6,stroke:#19a979,color:#111,stroke-width:2px
+    classDef out fill:#dbe9fb,stroke:#2a7de1,color:#111
+
+    A["Student plans<br/>.docx / .pdf"]:::done --> B["① prepare_data.py<br/>plans → plain text"]:::done
+    B --> C["② extract.py<br/>LLM extracts nodes & edges<br/>(needs Groq API key)"]:::done
+    C --> D[["📥 data/extracted.json<br/><b>YOUR INPUT</b>"]]:::input
+    D --> E["③ build_graph.py"]:::run
+    E --> F[("data/graph.json<br/>data/graph.graphml")]:::out
+    F --> G["④ query.py &quot;task&quot;"]:::run
+    G --> H["📤 Ordered pipeline<br/>context (text)"]:::out
+    F -. optional .-> I["⑤ visualize.py"]:::run
+    I -.-> J["graph.html"]:::out
 ```
+
+<sub>Grey = already done by us · Yellow = your starting input · Green = scripts you run · Blue = outputs you get</sub>
+
+### What each script does
+
+| # | Script | Purpose | Input → Output | Peer runs it? |
+|---|---|---|---|---|
+| ① | `prepare_data.py` | Turns the student `.docx`/`.pdf` plans and their highlighted passages into plain text | plans → `data/plans/*.txt` | ❌ Already done (not in this repo) |
+| ② | `extract.py` | Sends each highlighted passage to an LLM (gpt-oss-120b on Groq), which returns typed nodes and edges. The code then **drops anything not backed by a verbatim quote** | text → `data/extracted.json` | ❌ Already done (needs an API key) |
+| — | `schema.py` | Defines the 7 node types and 7 edge types, plus which edge connects which node types | used by the other scripts | Imported automatically |
+| ③ | **`build_graph.py`** | Builds one graph from all plans. **Merges duplicates** (e.g. DADA2 from two plans becomes one node) and keeps provenance for every node and edge | `data/extracted.json` → `data/graph.json`, `data/graph.graphml` | ✅ **Yes** |
+| ④ | **`query.py`** | Given a task in plain English, finds the matching plan(s) and prints the pipeline **in order**, with tools, inputs/outputs, limitations and evidence quotes | `data/graph.json` + task → text | ✅ **Yes** |
+| ⑤ | `visualize.py` | Draws the graph as an interactive web page (the one linked at the top) | `data/graph.json` → `graph.html` | Optional |
+| — | `token_demo.py` | Compares token counts: full plan text vs graph context | needs `data/plans/`, not in this repo | ❌ No (results are in [First results](#first-results)) |
+
+## 2. Your input: `data/extracted.json`
+
+This file is the saved LLM output for **3 plans** (Yuwen, Shuang, Orlando). It is a list
+with one record per plan. Each record holds the passage that was read, plus the nodes and
+edges the model found in it. Every node and edge carries the `evidence` quote that supports it.
+
+```json
+[
+  {
+    "plan": "Yuwen",
+    "title": "Bulk RNA seq, chestnut blight time course (Castanea mollissima, C. dentata, F1)",
+    "passage_id": "Yuwen-1",
+    "passage": "Approach 2: Time-course analysis. This approach uses DESeq2 likelihood ratio tests (LRT) and maSigPro ...",
+    "model": "openai/gpt-oss-120b",
+    "usage": { "input_tokens": 2356, "output_tokens": 1374 },
+    "nodes": [
+      {
+        "name": "DESeq2",
+        "type": "Tool",
+        "description": "Differential expression analysis tool used with likelihood ratio tests (LRT).",
+        "evidence": "This approach uses DESeq2 likelihood ratio tests (LRT) and maSigPro",
+        "from_highlight": true
+      }
+    ],
+    "edges": [
+      {
+        "source": "Approach 2",
+        "target": "DESeq2",
+        "type": "USES",
+        "evidence": "This approach uses DESeq2 likelihood ratio tests (LRT) and maSigPro",
+        "from_highlight": true
+      }
+    ],
+    "dropped": []
+  },
+  { "plan": "Shuang",  "...": "..." },
+  { "plan": "Orlando", "...": "..." }
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `plan`, `title`, `passage_id` | Which student plan and which highlighted passage the record comes from |
+| `passage` | The exact text the LLM read |
+| `nodes[]` | Entities: `name`, `type` (Tool, Step, Parameter, DataFormat, Database, Approach, Constraint), a one-line `description`, and the verbatim `evidence` quote |
+| `edges[]` | Relations between node names (`USES`, `PRECEDES`, `PRODUCES`, …), each with its own `evidence` quote |
+| `from_highlight` | `true` if the quote is from the highlighted passage, `false` if it is from elsewhere in the plan |
+| `dropped[]` | Anything the model returned that failed the grounding checks. It is kept here so you can see what was removed |
+
+## 3. Setup (one time)
+
+You need Python 3.9 or newer.
+
+```bash
+git clone https://github.com/sherawatkamal/pipeline-knowledge-graph.git
+cd pipeline-knowledge-graph
+
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt    # networkx, pydantic, pyvis
+```
+
+## 4. Step ③: build the graph
+
+```bash
+python build_graph.py
+```
+
+<sub>Defaults: `--input data/extracted.json --outdir data`</sub>
+
+**Expected console output:**
+
+```text
+28 nodes, 26 edges
+node types: {'Approach': 3, 'Constraint': 4, 'DataFormat': 2, 'Database': 1, 'Parameter': 4, 'Step': 6, 'Tool': 8}
+edge types: {'HAS_LIMITATION': 4, 'PRECEDES': 5, 'PRODUCES': 1, 'REQUIRES_INPUT': 1, 'USES': 15}
+merged across plans: [('DADA2', 'Tool', ['Orlando', 'Shuang'])]
+wrote data/graph.json and data/graph.graphml
+```
+
+**What it produced:** two new files in `data/`.
+
+| Output file | What it is | Open it with |
+|---|---|---|
+| `data/graph.json` | The graph in NetworkX node-link JSON. This is what `query.py` and `visualize.py` read | Any text editor, or Python |
+| `data/graph.graphml` | The same graph in GraphML | [Cytoscape](https://cytoscape.org/), [Gephi](https://gephi.org/), yEd |
+
+This is the graph you just built:
+
+![The knowledge graph built from data/extracted.json, grouped by plan](docs/kg_full_graph.png)
+
+Note that the three plans are separate except for **DADA2** (thick black border). It is
+merged into one node because both Shuang and Orlando use it.
+
+**Snippet of `data/graph.json`:** this is the merged DADA2 node, with one provenance record per plan.
+
+```json
+{
+  "id": "Tool:dada2",
+  "name": "DADA2",
+  "type": "Tool",
+  "description": "Software for amplicon sequence processing.",
+  "plans": ["Orlando", "Shuang"],
+  "provenance": [
+    { "plan": "Shuang",  "passage_id": "Shuang-1",  "source_text": "DADA2 (PacBio mode)", "from_highlight": true },
+    { "plan": "Orlando", "passage_id": "Orlando-1", "source_text": "DADA2 ASVs",          "from_highlight": true }
+  ]
+}
+```
+
+Edges are listed under `"links"`, for example this ordering edge in Shuang's pipeline:
+
+```json
+{
+  "source": "Step:removeprimersandorientreads",
+  "target": "Step:qualityfilter",
+  "type": "PRECEDES",
+  "plans": ["Shuang"],
+  "provenance": [{ "plan": "Shuang", "passage_id": "Shuang-1",
+                   "source_text": "Remove primers and orient reads, quality-filter, learn PacBio-specific error rates, ...",
+                   "from_highlight": true }]
+}
+```
+
+## 5. Step ④: query the graph
+
+`query.py` takes a task written in plain English. It scores every plan against the task,
+keeps the best match(es), and walks that part of the graph to print the steps **in order**.
+
+```mermaid
+flowchart LR
+    T["Task<br/>'16S full length PacBio<br/>amplicon taxonomy'"] --> S["Score each plan<br/>keywords + synonyms"]
+    S --> K{"Score ≥ 10?"}
+    K -- yes --> W["Walk that plan's subgraph<br/>sort steps by PRECEDES<br/>attach tools, data, limits"]
+    K -- no --> N["'No plan is relevant enough'<br/>→ fall back to publications"]
+    W --> O["📤 Ordered pipeline<br/>+ verbatim evidence"]
+```
+
+**Try these three tasks** (one per plan), plus one that should **not** match:
+
+```bash
+python query.py "16S full length PacBio amplicon taxonomy"
+python query.py "time course differential expression for bulk RNA seq"
+python query.py "16S Illumina community assembly"
+python query.py "single cell clustering"
+```
+
+The first task pulls out only Shuang's part of the graph (coloured below):
+
+![Subgraph retrieved by query.py for the PacBio task](docs/kg_query_subgraph.png)
+
+**Expected output:** `python query.py "16S full length PacBio amplicon taxonomy"`
+
+```text
+TASK: 16S full length PacBio amplicon taxonomy
+PIPELINE CONTEXT FROM KNOWLEDGE GRAPH (student plans, highlighted passages only)
+
+== Plan: Shuang -- 16S full length PacBio, crabmeat shelf life (relevance score 84)
+Approach: Approach A
+Pipeline steps (in order):
+  1. Remove primers and orient reads; input: reads
+  2. quality-filter
+  3. learn PacBio-specific error rates
+  4. infer exact amplicon sequence variants (ASVs); output: ASVs
+  5. remove chimeras
+  6. assign taxonomy -- uses: SILVA (database)
+Tools/databases in this approach (not tied to a specific step):
+  - DADA2 [PacBio mode]  (also used in: Orlando)
+  - phyloseq
+  - vegan
+Evidence (verbatim from plan highlights):
+  - "Remove primers and orient reads, quality-filter, learn PacBio-specific error rates, infer exact amplicon sequence variants (ASVs), remove chimeras, assign taxonomy with the naive Bayesian classifier against SILVA, then analyze in phyloseq/vegan."
+  - "Approach A – ASV-based: DADA2 (PacBio mode) + SILVA, downstream in R."
+```
+
+**Expected output:** `python query.py "time course differential expression for bulk RNA seq"`
+
+```text
+== Plan: Yuwen -- Bulk RNA seq, chestnut blight time course (Castanea mollissima, C. dentata, F1) (relevance score 90)
+Approach: Approach 2
+Pipeline steps: none named in the highlighted text
+Tools/databases in this approach (not tied to a specific step):
+  - DESeq2 [likelihood ratio tests (LRT)]
+  - maSigPro
+Limitations / constraints:
+  - unevenly spaced sampling times and limited replication (affects Approach 2)
+Evidence (verbatim from plan highlights):
+  - "Approach 2: Time-course analysis. This approach uses DESeq2 likelihood ratio tests (LRT) and maSigPro ..."
+  - "the unevenly spaced sampling times and limited replication in some conditions may affect the reliability of temporal patterns."
+```
+
+**Expected output:** `python query.py "16S Illumina community assembly"` returns **two** plans.
+Orlando's scores 55 and Shuang's scores 34. Shuang's is kept because it is within 60% of the
+top score.
+
+**Expected output:** `python query.py "single cell clustering"` matches nothing:
+
+```text
+TASK: single cell clustering
+No plan in the graph is relevant enough (best score 0 < 10); fall back to publications.
+```
+
+## 6. Optional: draw the graph yourself
+
+```bash
+python visualize.py          # writes graph.html; open it in a browser
+```
+
+This is the same page as the [live graph](https://sherawatkamal.github.io/pipeline-knowledge-graph/).
+Hover over any node or edge to see the plan and the exact sentence it came from.
+
+## 7. What we would like you to check
+
+- [ ] `build_graph.py` runs and prints **28 nodes, 26 edges**, with DADA2 merged.
+- [ ] Each `query.py` task returns the right plan, and Shuang's steps come out in the
+      order the plan gives.
+- [ ] Pick a few nodes or edges and check the `evidence` quote against the `passage`
+      in `data/extracted.json`. Does the quote really support the claim?
+- [ ] Is anything **missing** that the passage clearly states? (See
+      [Known limitations](#known-limitations) for gaps we already know about.)
+- [ ] Is the query output something an agent could follow to build the pipeline?
+- [ ] Try your own task wording. Does retrieval still find the right plan?
+
+<details>
+<summary><b>Optional: ask an LLM to answer from the graph (needs a Groq API key)</b></summary>
+
+```bash
+export GROQ_API_KEY=...      # free key from console.groq.com
+python query.py "16S full length PacBio amplicon taxonomy" --answer
+```
+
+This sends the graph context and the task to `openai/gpt-oss-120b` and prints the answer
+with its token usage. The key is read from the environment only and is never printed or
+saved. `--baseline` (full plan text) is not available from this repo because the plan
+texts are not included.
+
+</details>
+
+---
+
+# About the project
+
+## The idea
+
+An agent that designs a bioinformatics pipeline usually reads whole papers or plans. That
+costs many tokens, and the useful facts (which tools, in which order, with which
+settings) are buried in prose. A knowledge graph stores just those facts, each linked to
+the sentence that supports it. We compare two kinds of agent:
+
+| Agent | Context it gets |
+|---|---|
+| Publications-only | Full plan or paper text |
+| Graph-assisted | The subgraph returned by `query.py` |
+
+They are compared on **token usage**, **pipeline accuracy** and **efficiency**.
+
+## How `extract.py` keeps the graph grounded
+
+```mermaid
+flowchart TD
+    P["Highlighted passage"] --> L["LLM, strict JSON-schema mode<br/>(schema.py)"]
+    L --> C{"Checks in code"}
+    C -->|"evidence is a verbatim quote"| K["kept"]
+    C -->|"Tool / Step / Parameter / DataFormat / Database<br/>quoted from the highlight"| K
+    C -->|"edge joins allowed node types<br/>(e.g. PRECEDES = Step → Step)"| K
+    C -->|"fails any check"| X["dropped[] (logged for review)"]
+    K --> J["data/extracted.json"]
+```
+
+## Schema
 
 | Node type | Meaning | Examples |
 |---|---|---|
@@ -135,150 +344,17 @@ flowchart LR
 | `CHOSEN_OVER` | Approach/Tool → the option the plan rejected |
 | `HAS_LIMITATION` | Approach/Tool/Step → Constraint |
 
-Every node and edge carries **provenance**: `{plan, passage_id, source_text, from_highlight}`.
-This is added by the code, never by the model.
-
----
-
-## KG snippet: one pipeline in the graph
-
-This is the part of the graph extracted from **Shuang's** 16S PacBio plan. Orlando's
-approach is included where the two plans **share the DADA2 node**.
-
-```mermaid
-flowchart LR
-    classDef approach fill:#7b4fd6,color:#fff,stroke:#5a35a8
-    classDef step fill:#2a7de1,color:#fff,stroke:#1c5aa6
-    classDef tool fill:#e8743b,color:#fff,stroke:#b5541f
-    classDef param fill:#9e9e9e,color:#fff,stroke:#6e6e6e
-    classDef data fill:#19a979,color:#fff,stroke:#0f7a56
-    classDef db fill:#c9a227,color:#fff,stroke:#957716
-    classDef shared fill:#e8743b,color:#fff,stroke:#000,stroke-width:4px
-
-    AA(["Approach A<br/>(Shuang)"]):::approach
-    AO(["ASV + compositional +<br/>bin-level null model<br/>(Orlando)"]):::approach
-
-    R[/"reads"/]:::data
-    S1["Remove primers<br/>and orient reads"]:::step
-    S2["quality-filter"]:::step
-    S3["learn PacBio-specific<br/>error rates"]:::step
-    S4["infer exact ASVs"]:::step
-    S5["remove chimeras"]:::step
-    S6["assign taxonomy"]:::step
-    ASV[/"ASVs"/]:::data
-
-    DADA2["DADA2"]:::shared
-    PB["PacBio mode"]:::param
-    SILVA[("SILVA")]:::db
-    PHY["phyloseq"]:::tool
-    VEG["vegan"]:::tool
-
-    S1 -- REQUIRES_INPUT --> R
-    S1 -- PRECEDES --> S2 -- PRECEDES --> S3 -- PRECEDES --> S4 -- PRECEDES --> S5 -- PRECEDES --> S6
-    S4 -- PRODUCES --> ASV
-    S6 -- USES --> SILVA
-
-    AA -- USES --> DADA2
-    AA -- USES --> SILVA
-    AA -- USES --> PHY
-    AA -- USES --> VEG
-    DADA2 -- USES --> PB
-    AO -- USES --> DADA2
-```
-
-<sub>DADA2 has a thick black border because it is shared by two plans. In the live page
-the same node is drawn larger, with a thicker border.</sub>
-
-### The same snippet as data (`data/graph.json`)
-
-The shared **DADA2** node keeps a provenance record from each plan:
-
-```json
-{
-  "id": "Tool:dada2",
-  "name": "DADA2",
-  "type": "Tool",
-  "description": "Software for amplicon sequence processing.",
-  "plans": ["Orlando", "Shuang"],
-  "provenance": [
-    { "plan": "Shuang",  "passage_id": "Shuang-1",  "source_text": "DADA2 (PacBio mode)", "from_highlight": true },
-    { "plan": "Orlando", "passage_id": "Orlando-1", "source_text": "DADA2 ASVs",          "from_highlight": true }
-  ]
-}
-```
-
-An ordering edge, with the sentence that justifies it:
-
-```json
-{
-  "source": "Step:removeprimersandorientreads",
-  "target": "Step:qualityfilter",
-  "type": "PRECEDES",
-  "plans": ["Shuang"],
-  "provenance": [
-    {
-      "plan": "Shuang",
-      "passage_id": "Shuang-1",
-      "source_text": "Remove primers and orient reads, quality-filter, learn PacBio-specific error rates, infer exact amplicon sequence variants (ASVs), remove chimeras, assign taxonomy with the naive Bayesian classifier against SILVA, then analyze in phyloseq/vegan.",
-      "from_highlight": true
-    }
-  ]
-}
-```
-
----
-
-## From graph to agent context
-
-Instead of pasting whole plans into a prompt, `query.py` finds the relevant plan(s) for
-a task and prints a short, ordered pipeline from the graph:
-
-```mermaid
-flowchart LR
-    U["Task:<br/>'16S full length PacBio<br/>amplicon taxonomy'"] --> M["Match plans<br/>(keywords + synonyms,<br/>relevance floor)"]
-    M --> W["Walk the subgraph<br/>PRECEDES order,<br/>tools, inputs/outputs"]
-    W --> O["Compact context<br/>+ verbatim evidence"]
-    O --> AG["🤖 Agent / LLM"]
-```
-
-```text
-$ python query.py "16S full length PacBio amplicon taxonomy"
-
-TASK: 16S full length PacBio amplicon taxonomy
-PIPELINE CONTEXT FROM KNOWLEDGE GRAPH (student plans, highlighted passages only)
-
-== Plan: Shuang -- 16S full length PacBio, crabmeat shelf life (relevance score 84)
-Approach: Approach A
-Pipeline steps (in order):
-  1. Remove primers and orient reads; input: reads
-  2. quality-filter
-  3. learn PacBio-specific error rates
-  4. infer exact amplicon sequence variants (ASVs); output: ASVs
-  5. remove chimeras
-  6. assign taxonomy -- uses: SILVA (database)
-Tools/databases in this approach (not tied to a specific step):
-  - DADA2 [PacBio mode]  (also used in: Orlando)
-  - phyloseq
-  - vegan
-Evidence (verbatim from plan highlights):
-  - "Remove primers and orient reads, quality-filter, learn PacBio-specific error rates, ..."
-  - "Approach A – ASV-based: DADA2 (PacBio mode) + SILVA, downstream in R."
-```
-
-With `--answer`, this context is sent to the LLM, which must answer only from it and
-cite evidence. `--baseline` also runs the same question with the full plan text, so the
-two token costs can be compared.
-
----
+Every node and edge carries **provenance** (`plan`, `passage_id`, `source_text`,
+`from_highlight`). This is added by our code, never by the model.
 
 ## First results
 
 Run on 30 Nov 2026 with `openai/gpt-oss-120b`.
 
-**Graph:** 28 nodes and 26 edges. DADA2 is merged across two plans. 2 edges were
-dropped for connecting the wrong node types, and no nodes were dropped as ungrounded.
+**Graph:** 28 nodes and 26 edges. DADA2 is merged across two plans. 2 edges were dropped
+for connecting the wrong node types, and no nodes were dropped as ungrounded.
 
-**Context size** (exact gpt-oss-120b token counts):
+**Context size** (exact gpt-oss-120b token counts, from `token_demo.py`):
 
 | Task | All 3 plans | Matching plan | Graph context | Matching ÷ graph |
 |---|---:|---:|---:|---:|
@@ -286,45 +362,48 @@ dropped for connecting the wrong node types, and no nodes were dropped as ungrou
 | 16S full length PacBio amplicon taxonomy | 5,254 | 2,183 (Shuang) | 277 | **7.9×** |
 | 16S Illumina community assembly | 5,254 | 4,057 (Orlando + Shuang) | 556 | **7.3×** |
 
-The graph context is **about 6–8× smaller** than the matching plan text. Whether an
-agent can still build a *correct* pipeline from that smaller context has **not been
-tested yet**. See [Next steps](#next-steps).
-
----
+The graph context is **about 6–8× smaller** than the matching plan text. Whether an agent
+can still build a *correct* pipeline from it has **not been tested yet**.
 
 ## Known limitations
 
 - **The highlights decide what the graph contains.** Yuwen's highlight covers only the
-  time-course approach, so there are no QC or alignment steps for bulk RNA-seq.
-  Orlando's highlight lists tools without an order, so it has no `PRECEDES` edges.
+  time-course approach, so there are no QC or alignment steps for bulk RNA-seq. Orlando's
+  highlight lists tools without an order, so it has no `PRECEDES` edges.
 - **The model skipped some relations the plans state.** For example, no `CHOSEN_OVER`
-  edges were created, so rejected options such as Shuang's Emu are missing.
-- **Retrieval is keyword-based**, with no embeddings. A task phrased very differently
-  from the plan titles can miss.
+  edges were created, so rejected options such as Shuang's Emu are missing. Shuang's steps
+  are also not linked to "Approach A" by an edge.
+- **Retrieval is keyword-based**, with no embeddings. A task phrased very differently from
+  the plan titles can miss.
 - **Entity merging is string-based.** For example, "SILVA 138" and "SILVA SSU r138" are
-  not merged unless an alias is added.
+  not merged unless an alias is added to `ALIASES` in `build_graph.py`.
 - **Three plans is a demonstration, not an evaluation.** The token ratios above are not
   yet a measured result.
-
----
 
 ## Next steps
 
 1. Hand-label a small gold set to measure extraction precision and recall.
-2. Add the remaining plans (Kushal: GWAS; Elowen: genome reproduction; Vinny: virome
-   discovery).
-3. Run the agent comparison on 5–10 pipeline tasks with reference answers, scoring
-   token use, wall-clock time and pipeline accuracy (step/tool overlap and order).
-4. Expose the graph to the agent as tools (for example `get_steps(task)` or
-   `get_alternatives(tool)`) and add embedding-based retrieval.
+2. Add the remaining plans (Kushal: GWAS; Elowen: genome reproduction; Vinny: virome discovery).
+3. Run the agent comparison on 5–10 pipeline tasks with reference answers, scoring token
+   use, wall-clock time and pipeline accuracy (step/tool overlap and order).
+4. Expose the graph to the agent as tools (for example `get_steps(task)`) and add
+   embedding-based retrieval.
 5. Link nodes to standard ontologies (EDAM, bio.tools).
 
----
+## Repo contents
 
-## About this repo
-
-This repo contains only the published page (`index.html`). The pipeline code
-(`prepare_data.py`, `extract.py`, `build_graph.py`, `visualize.py`, `query.py`,
-`token_demo.py`) lives in the Team 1 project folder. To update the site, regenerate
-`graph.html` with `visualize.py`, copy it here as `index.html`, and push. GitHub Pages
-redeploys within a minute or two.
+```text
+.
+├── README.md
+├── index.html            # the live interactive graph (GitHub Pages)
+├── requirements.txt      # networkx, pydantic, pyvis
+├── schema.py             # node/edge types and rules
+├── build_graph.py        # ③ extracted.json → graph.json / graph.graphml
+├── query.py              # ④ task → ordered pipeline context
+├── visualize.py          # ⑤ graph.json → graph.html
+├── extract.py            # ② LLM extraction (already run; imported by query.py --answer)
+├── token_demo.py         # token comparison (needs plan texts, not included)
+├── data/
+│   └── extracted.json    # 📥 peer-review input
+└── docs/                 # images used in this README
+```
